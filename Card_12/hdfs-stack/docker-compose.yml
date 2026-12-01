@@ -1,0 +1,144 @@
+services:
+
+######################################################
+# POSTGRES (banco do Hue)
+######################################################
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres
+    hostname: postgres
+    environment:
+      POSTGRES_USER: hue
+      POSTGRES_PASSWORD: hue
+      POSTGRES_DB: hue
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-d", "hue", "-U", "hue"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+######################################################
+# HADOOP SERVICES (somente o HDFS)
+######################################################
+  namenode:
+    image: apache/hadoop:3.4.1
+    container_name: namenode
+    hostname: namenode
+    command: ["hdfs", "namenode"]
+    ports:
+      - "32763:9870"
+    env_file:
+      - ./config
+    environment:
+      ENSURE_NAMENODE_DIR: "/tmp/hadoop-hadoop/dfs/name"
+    restart: unless-stopped
+
+  datanode:
+    image: apache/hadoop:3.4.1
+    container_name: datanode
+    hostname: datanode
+    command: ["hdfs", "datanode"]
+    depends_on:
+      - namenode
+    env_file:
+      - ./config
+    restart: unless-stopped
+
+######################################################
+# HIVE (metastore + HiveServer2)
+######################################################
+  hive-metastore:
+    image: apache/hive:4.0.0
+    container_name: hive-metastore
+    hostname: hive-metastore
+    depends_on:
+      - namenode
+      - datanode
+    environment:
+      SERVICE_NAME: metastore
+    volumes:
+      - ./hive-site-metastore.xml:/opt/hive/conf/hive-site.xml
+    restart: unless-stopped
+
+  hive-server:
+    image: apache/hive:4.0.0
+    container_name: hive-server
+    hostname: hive-server
+    depends_on:
+      - hive-metastore
+    ports:
+      - "32760:10000"
+      - "32759:10002"
+    environment:
+      SERVICE_NAME: hiveserver2
+      IS_RESUME: "true"
+      HIVESERVER2_PID_DIR: /tmp/hs2pid
+    tmpfs:
+      - /tmp/hs2pid
+    volumes:
+      - ./hive-site.xml:/opt/hive/conf/hive-site.xml
+    restart: unless-stopped
+
+######################################################
+# SPARK (master + worker, modo standalone)
+######################################################
+  spark-master:
+    build: ./spark
+    image: forex-spark:3.5.10
+    container_name: spark-master
+    hostname: spark-master
+    command: ["spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master", "--port", "7077", "--webui-port", "8082"]
+    ports:
+      - "32766:8082"
+      - "32765:7077"
+    restart: unless-stopped
+
+  spark-worker:
+    image: forex-spark:3.5.10
+    container_name: spark-worker
+    hostname: spark-worker
+    command: ["spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077", "--webui-port", "8081"]
+    environment:
+      SPARK_WORKER_MEMORY: 2g
+      SPARK_WORKER_CORES: 2
+    depends_on:
+      - spark-master
+    ports:
+      - "32764:8081"
+    restart: unless-stopped
+
+######################################################
+# MAILPIT (servidor de e-mail de teste: recebe os e-mails do Airflow
+# e mostra numa página web, sem enviar nada para fora)
+######################################################
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: mailpit
+    hostname: mailpit
+    ports:
+      - "32757:8025"
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+    restart: unless-stopped
+
+######################################################
+# HUE (interface web para navegar no HDFS e usar o Hive)
+######################################################
+  hue:
+    image: gethue/hue:latest
+    container_name: hue
+    hostname: hue
+    depends_on:
+      postgres:
+        condition: service_healthy
+      namenode:
+        condition: service_started
+      hive-server:
+        condition: service_started
+    ports:
+      - "32762:8888"
+    volumes:
+      - ./hue.ini:/usr/share/hue/desktop/conf/z-hue.ini
+    restart: unless-stopped

@@ -1,0 +1,131 @@
+CLI Commands (seção 2) - versão pro Airflow 3.4.0
+
+Na aula é Airflow 1.10.10 com python 3.5. Eu usei Airflow 3.4.0 com python 3.12 (imagem python:3.12-slim)
+Segui a ordem da aula e só troquei o que mudou, o resto fica igual.
+
+
+Installing Airflow
+docker run -it -p 8080:8080 python:3.12-slim /bin/bash
+# troquei a imagem python:3.5-slim por python:3.12-slim, o Airflow 3 não roda mais no 3.5
+# (dei o nome airflow pro container, com --name airflow, pra achar mais fácil depois)
+
+
+python -V
+# conferi a versão do python
+
+
+export AIRFLOW_HOME=/usr/local/airflow
+# mesma coisa da aula, mas como depois eu usei o ~/airflow (o home do usuário airflow) deixei o AIRFLOW_HOME apontando pra /usr/local/airflow/airflow
+
+
+env | grep airflow
+
+
+apt-get update -y && apt-get install -y wget libczmq-dev curl libssl-dev git inetutils-telnet bind9utils freetds-dev libkrb5-dev libsasl2-dev libffi-dev libpq-dev freetds-bin build-essential default-libmysqlclient-dev apt-utils rsync zip unzip gcc pkg-config && apt-get clean
+# igual a aula, só acrescentei o pkg-config porque o mysqlclient não compilava sem ele
+
+
+useradd -ms /bin/bash -d ${AIRFLOW_HOME} airflow
+cat /etc/passwd | grep airflow
+
+
+pip install --upgrade pip
+pip install virtualenv
+su - airflow
+virtualenv sandbox
+source sandbox/bin/activate
+
+
+# não tem mais o wget do requirements-python3.5.txt, agora o constraint é o do próprio Airflow 3.4.0 pro python 3.12
+# o arquivo de constraints é baixado direto pelo pip, pela URL
+pip install "apache-airflow[celery,postgres,ssh,docker,redis,slack,cncf.kubernetes]"==3.4.0 --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-3.4.0/constraints-3.12.txt"
+# no Airflow 3 o hive, http, smtp, spark e etc. são providers, instalei depois quando precisei (seção 3), com o mesmo --constraint:
+# pip install apache-airflow-providers-http apache-airflow-providers-apache-hive apache-airflow-providers-apache-spark apache-airflow-providers-smtp --constraint "<mesma URL>"
+
+
+airflow db migrate
+# era airflow initdb. No 3 é db migrate
+
+
+airflow standalone
+# no Airflow 3 esse comando sobe tudo junto (scheduler, api-server, dag-processor e triggerer) e cria o usuário admin
+# então não precisei mais de "airflow scheduler &" e "airflow webserver &" separados
+# a senha do admin fica em simple_auth_manager_passwords.json.generated, dentro do AIRFLOW_HOME
+
+
+# o webserver sumiu, a interface agora é servida pelo api-server (porta 8080)
+airflow api-server &
+airflow scheduler &
+
+
+cd /where_you_downloaded_the_materials/airflow-materials/airflow-basic
+docker build -t airflow-basic .
+# essa parte (Dockerfile da aula) eu não usei, fiz o container na mão pelos comandos de cima
+
+
+Quick Tour of Airflow CLI
+
+
+docker ps
+
+
+docker exec -it airflow /bin/bash
+# aqui o container_id é o nome airflow
+
+
+pwd
+
+
+airflow db migrate
+# era airflow initdb
+
+
+airflow db reset
+# era airflow resetdb (apaga tudo e recria o banco)
+
+
+airflow db migrate
+# era airflow upgradedb. initdb e upgradedb viraram o mesmo comando
+
+
+airflow api-server
+# era airflow webserver
+
+
+airflow scheduler
+
+
+airflow celery worker
+# era airflow worker
+
+
+airflow dags list
+# era airflow list_dags
+
+
+ls
+
+
+airflow dags trigger example_python_operator
+# era airflow trigger_dag
+
+
+airflow dags trigger example_python_operator --logical-date 2015-03-02
+# era trigger_dag -e 2015-03-02. O -e (execution date) virou --logical-date, o execution_date agora é logical_date
+
+
+airflow dags trigger example_python_operator --logical-date '2026-12-01 19:04:00+00:00'
+# mudei a data pra uma recente, dá pra usar uma data no futuro (uns 2 minutos depois do horário que aparece na interface)
+
+
+airflow dags list-runs example_python_operator
+# era airflow list_dag_runs, mesmo dag_id no final
+
+
+airflow tasks list example_python_operator
+# era airflow list_tasks
+
+
+airflow tasks test example_python_operator print_the_context 2018-05-07
+# era airflow test. Agora é "tasks test"
+# obs: o example_python_operator vem dos exemplos, que estão ligados no meu airflow.cfg (load_examples = True)
